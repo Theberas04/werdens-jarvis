@@ -34,17 +34,35 @@ Sluit af met wat Tom nu kan zeggen of doen, als dat nuttig is. Hou het gesprek
 gaande met hooguit één korte vraag."""
 
 # Wat een gesprek beeindigt; de assistent hoeft dat niet te weten.
+STOPWOORDEN_EXACT = ("doei", "dag", "ciao", "bye")
 STOPWOORDEN = (
-    "doei", "dag", "tot ziens", "ophangen", "hang op", "einde gesprek",
+    "tot ziens", "ophangen", "hang op", "einde gesprek",
     "bedankt voor je hulp", "dat was het", "niets meer", "tot straks",
 )
 
 
 def is_afscheid(tekst: str) -> bool:
-    klein = (tekst or "").lower().strip(" .!?,")
+    """Geeft True als de tekst duidelijk een afscheid bevat.
+
+    Voorzichtig: gebruik alleen volledige woordmatches, geen endswith/startswith.
+    "dag" is ook de helft van "goedemiddag"; endswith("dag") liet Jarvis letterlijk
+    ophangen op zijn eigen begroeting. Meerdere woorden (bijv. "tot ziens") worden
+    als geheel vergeleken.
+    """
+    klein = (tekst or "").lower()
+    # strip leestekens aan de rand maar bewaar spaties tussenin
+    klein = re.sub(r"^[ .!?,]+|[ .!?,]+$", "", klein)
     if not klein:
         return False
-    return any(klein == w or klein.startswith(w) or klein.endswith(w) for w in STOPWOORDEN)
+    # exacte eenwoordige afscheids: de beller zei precies dit
+    if klein in STOPWOORDEN_EXACT:
+        return True
+    # meerdere woorden: zoek de woordgroep als geheel
+    for woord in STOPWOORDEN:
+        # woordgrens-match: het stopwoord moet als geheel voorkomen
+        if re.search(r"(?<![\w])" + re.escape(woord) + r"(?![\w])", klein):
+            return True
+    return False
 
 
 class BreinFout(RuntimeError):

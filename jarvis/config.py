@@ -78,7 +78,7 @@ class Config:
         "JARVIS_BEGROETING": "Met Jarvis. Waarmee kan ik helpen?",
         "JARVIS_MAX_GESPREK": "600",
         "JARVIS_STILTE_MS": "400",
-        "JARVIS_DREMPEL": "450",
+        "JARVIS_DREMPEL": "700",
         "JARVIS_MIN_SPRAAK_MS": "350",
         "JARVIS_DEBUG": "0",
         "JARVIS_MELDING_HINT": "Druk op een om met mij te praten.",

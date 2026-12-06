@@ -116,6 +116,10 @@ class Jarvis:
             self._zeg(g, tekst)
             gesprek["beurten"].append({"rol": "jarvis", "tekst": tekst})
         while not g.gestopt and (time.time() - self._gesprek_start(g)) < max_seconden:
+            # Echo guard: wacht kort na het spreken zodat de echo van onze stem
+            # de lijn verlaat voor we gaan luisteren. Zonder deze pauze pakt de
+            # luisteraar het staartje van onze eigen stem op.
+            time.sleep(0.40)
             g.reset_barge_in()   # begin vers: barge-in van vorig antwoord vergeten
             spraak = self._luister(g)
             if spraak is None:
@@ -233,7 +237,8 @@ class Jarvis:
                 if soort == "klaar":
                     break
                 # soort == "t": token
-                buffer += waarde
+                buffer    += waarde
+                volledige += waarde   # bewaar voor de gesprekshistorie
                 # splits op duidelijke zinsgrens: .!? gevolgd door spatie/nl
                 while True:
                     m = _re.search(r"[.!?][\s\n]", buffer)
