@@ -21,6 +21,7 @@ import signal
 import sys
 import tempfile
 import threading
+import queue
 import time
 import traceback
 
@@ -115,6 +116,7 @@ class Jarvis:
             self._zeg(g, tekst)
             gesprek["beurten"].append({"rol": "jarvis", "tekst": tekst})
         while not g.gestopt and (time.time() - self._gesprek_start(g)) < max_seconden:
+            g.reset_barge_in()   # begin vers: barge-in van vorig antwoord vergeten
             spraak = self._luister(g)
             if spraak is None:
                 return
@@ -128,14 +130,13 @@ class Jarvis:
                 g.hang_op()
                 return
             try:
-                antwoord, seconden = self.brein.vraag(spraak)
+                antwoord, seconden = self._zeg_stroom(g, gesprek, spraak)
             except BreinFout as fout:
                 self.log("  brein: %s" % fout)
                 self._zeg(g, "Ik kan mijn taalmodel even niet bereiken. Probeer het straks nog eens.")
                 continue
             self.log("  Jarvis (%.1f s): %s" % (seconden, antwoord))
             gesprek["beurten"].append({"rol": "jarvis", "tekst": antwoord, "seconden": seconden})
-            self._zeg(g, antwoord)
         if not g.gestopt:
             self._zeg(g, "We zijn al een tijd aan de lijn, ik hang op. Bel gerust terug.")
             g.hang_op()
@@ -146,12 +147,129 @@ class Jarvis:
         return g._begon
 
     def _zeg(self, g: Gesprek, tekst):
+        """Enkelvoudige TTS (voor begroeting, fouten en korte berichten)."""
         try:
             slin = self.stem.tts(tekst)
         except StemFout as fout:
             self.log("  spraak uit mislukt: %s" % fout)
             return
-        g.zeg(slin)
+        g.zeg(slin, stopbaar=g.barge_in)
+
+    def _zeg_stroom(self, g: Gesprek, gesprek: dict, vraag: str):
+        """Streaming TTS + barge-in: speel eerste zin zodra hij klaar is.
+
+        Tokens komen via brein.stroom() als ze van het taalmodel komen. We
+        verzamelen tokens in een buffer en sturen elke complete zin meteen
+        naar de synthesizer — zo speelt de eerste zin al terwijl de rest nog
+        gegenereerd wordt. Als de beller tussenin spreekt (barge-in), stopt
+        het afspelen meteen.
+
+        Geeft (volledige_tekst, seconden_tot_eerste_zin) terug.
+        """
+        token_rij = queue.Queue()
+
+        def _stream():
+            try:
+                for token in self.brein.stroom(vraag):
+                    token_rij.put(("t", token))
+            except BreinFout as f:
+                token_rij.put(("fout", str(f)))
+            except Exception as f:
+                token_rij.put(("fout", repr(f)))
+            token_rij.put(("klaar", ""))
+
+        threading.Thread(target=_stream, name="llm-stroom", daemon=True).start()
+
+        begin           = time.time()
+        eerste_seconden = None
+        buffer          = ""
+        volledige       = ""
+        gespeeld        = 0
+        g.reset_barge_in()
+
+        # denkpauze: als er na 3 s nog geen eerste zin is, zeg dan "Hmm."
+        _denkpauze_gespeeld = [False]
+
+        def _denkpauze():
+            if not volledige and not _denkpauze_gespeeld[0]:
+                _denkpauze_gespeeld[0] = True
+                try:
+                    slin = self.stem.tts("Hmm.")
+                    g.zeg(slin, stopbaar=g.barge_in)
+                except Exception:
+                    pass
+        denkpauze_timer = threading.Timer(3.0, _denkpauze)
+        denkpauze_timer.daemon = True
+        denkpauze_timer.start()
+
+        def _speel_zin(zin: str) -> bool:
+            """TTS + afspelen; True = helemaal af."""
+            nonlocal eerste_seconden, gespeeld
+            schoon = re.sub(r"[*_`#>|]", "", zin).strip()
+            if not schoon:
+                return True
+            denkpauze_timer.cancel()
+            if eerste_seconden is None:
+                eerste_seconden = round(time.time() - begin, 2)
+            try:
+                slin = self.stem.tts(schoon)
+            except StemFout as f:
+                self.log("  tts-fout in stroom: %s" % f)
+                return True   # sla de zin over, ga door
+            gespeeld += 1
+            return g.zeg(slin, stopbaar=g.barge_in)
+
+        try:
+            while True:
+                try:
+                    item = token_rij.get(timeout=15)
+                except queue.Empty:
+                    break
+                soort, waarde = item
+                if soort == "fout":
+                    denkpauze_timer.cancel()
+                    self.laatste_fout = waarde
+                    raise BreinFout(waarde)
+                if soort == "klaar":
+                    break
+                # soort == "t": token
+                buffer += waarde
+                # splits op duidelijke zinsgrens: .!? gevolgd door spatie/nl
+                while True:
+                    m = _re.search(r"[.!?][\s\n]", buffer)
+                    if m:
+                        zin    = buffer[:m.end()].strip()
+                        buffer = buffer[m.end():]
+                        if zin:
+                            klaar = _speel_zin(zin)
+                            if not klaar or g.gestopt:
+                                denkpauze_timer.cancel()
+                                return volledige.strip(), eerste_seconden or 0
+                        continue
+                    # lange buffer zonder zinsgrens: splits op komma
+                    if len(buffer) > 100:
+                        m2 = _re.search(r"[,;]\s", buffer)
+                        if m2:
+                            zin    = buffer[:m2.end()].strip()
+                            buffer = buffer[m2.end():]
+                            if zin:
+                                klaar = _speel_zin(zin)
+                                if not klaar or g.gestopt:
+                                    denkpauze_timer.cancel()
+                                    return volledige.strip(), eerste_seconden or 0
+                            continue
+                    # nog geen grens: wacht op meer tokens
+                    break
+        finally:
+            denkpauze_timer.cancel()
+
+        # laatste stukje (geen zinsgrens meer)
+        if buffer.strip():
+            _speel_zin(buffer)
+
+        self.log("  stroom: %d zin(nen), eerste na %.2f s" % (
+            gespeeld, eerste_seconden or (time.time() - begin)))
+        return volledige.strip(), eerste_seconden or round(time.time() - begin, 2)
 
     def _luister(self, g: Gesprek):
         """Wacht op één uiting en geef de tekst terug (None = gesprek over)."""

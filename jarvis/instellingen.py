@@ -50,8 +50,8 @@ VELDEN = [
      "De inlognaam van je SIP-account of trunk: je nummer internationaal (31612345678) of een 777…-account"),
     ("TRUNK_WACHTWOORD", "Trunk-wachtwoord", "lijn", "geheim",
      "Het wachtwoord uit je CheapConnect-portaal"),
-    ("CHEAPCONNECT_HOST", "CheapConnect-server", "lijn", "tekst",
-     "De SIP-server van CheapConnect: voip.cheapconnect.net"),
+    ("TRUNK_SERVER", "SIP-server", "lijn", "tekst",
+     "De SIP-server: voip.cheapconnect.net voor CheapConnect, of het IP/hostnaam van je 3CX (bijv. 192.168.1.X)"),
     ("MIJN_MOBIEL", "Mijn mobiele nummer", "lijn", "tekst",
      "Het nummer dat Jarvis belt als er iets mis is: 31612345678"),
 
@@ -64,6 +64,8 @@ VELDEN = [
 
     ("JARVIS_STEM", "Spraak", "spraak", "keuze:lokaal|remote",
      "lokaal = Whisper en piper in deze container; remote = een spraaklaag op je netwerk"),
+    ("JARVIS_PIPER_LENGTE", "Spreeksnelheid", "spraak", "tekst",
+     "Spreeksnelheid van de stem: 1.0 = normaal, 1.1 = 10% langzamer (standaard, beter verstaanbaar), 0.9 = 10% sneller"),
     ("JARVIS_WHISPER_MODEL", "Whisper-model", "spraak", "keuze:base|small",
      "base is snel (circa 0,3x realtime), small is nauwkeuriger maar drie keer langzamer"),
     ("JARVIS_STT_URL", "Spraak-in adres (remote)", "spraak", "tekst",
@@ -167,7 +169,7 @@ def schrijf_asterisk(waarden=None, template_map=None, doel_map=None):
     koppen = {
         "TRUNK_NUMMER": waarden.get("TRUNK_NUMMER", ""),
         "TRUNK_WACHTWOORD": waarden.get("TRUNK_WACHTWOORD", ""),
-        "CHEAPCONNECT_HOST": waarden.get("CHEAPCONNECT_HOST") or "voip.cheapconnect.net",
+        "TRUNK_SERVER": waarden.get("TRUNK_SERVER") or waarden.get("TRUNK_SERVER") or "voip.cheapconnect.net",
         "AMI_SECRET": waarden.get("AMI_WACHTWOORD", ""),
         "SOCKET": waarden.get("JARVIS_LUISTER") or "127.0.0.1:9092",
     }
@@ -229,7 +231,7 @@ def asterisk_status():
             return uit
         reg = subprocess.run(["asterisk", "-rx", "pjsip show registrations"],
                              capture_output=True, text=True, timeout=15)
-        regels = [r.strip() for r in reg.stdout.splitlines() if "cheapconnect" in r.lower()]
+        regels = [r.strip() for r in reg.stdout.splitlines() if "trunk" in r.lower() or "cheapconnect" in r.lower()]
         uit["ruwe_regels"] = regels
         uit["trunk_geregistreerd"] = any(
             "registered" in r.lower() and "unregistered" not in r.lower() for r in regels)

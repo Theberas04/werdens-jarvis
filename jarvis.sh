@@ -49,7 +49,7 @@ BREIN_URL="${BREIN_URL:-}"
 BREIN_SLEUTEL="${BREIN_SLEUTEL:-}"
 BREIN_MODEL="${BREIN_MODEL:-hermes-agent}"
 STT_MODEL="${STT_MODEL:-base}"
-CHEAPCONNECT_HOST="${CHEAPCONNECT_HOST:-voip.cheapconnect.net}"
+TRUNK_SERVER="${TRUNK_SERVER:-${CHEAPCONNECT_HOST:-voip.cheapconnect.net}}"
 
 BESTANDEN="guest-setup.sh jarvis.sh jarvis/__init__.py jarvis/config.py jarvis/stem.py jarvis/telefoon.py jarvis/brein.py jarvis/pagina.py jarvis/jarvisd.py jarvis/instellingen.py alarm/__init__.py alarm/wacht.py alarm/waken.json asterisk/pjsip.conf asterisk/extensions.conf asterisk/manager.conf asterisk/rtp.conf asterisk/modules.conf asterisk/logger.conf systemd/jarvisd.service systemd/jarvis-wacht.service systemd/jarvis-wacht.timer tools/__init__.py tools/proefgesprek.py deploy/update-from-github.sh"
 
@@ -97,7 +97,7 @@ stap "Installatiebestanden ophalen"
 # CDN met Cache-Control: max-age=300, dus een verse push kan daar tot vijf
 # minuten oud blijven — en dan installeert de container een oude versie zonder
 # dat iemand dat ziet. De API en jsDelivr zijn wel vers; raw is de terugval.
-GUEST_VERSIE_MIN="${GUEST_VERSIE_MIN:-2}"
+GUEST_VERSIE_MIN="${GUEST_VERSIE_MIN:-4}"
 haal_vers() {
     haal_pad="$1"; haal_doel="$2"
     if curl -fsSL --max-time 60 -H 'Accept: application/vnd.github.raw' \
@@ -320,7 +320,7 @@ zeg ""
 pct exec "$CTID" -- env \
         REPO="$REPO" BRANCH="$BRANCH" REPO_RAW="$RAW" CTID="$CTID" \
         TRUNK_NUMMER="$TRUNK_NUMMER" TRUNK_WACHTWOORD="$TRUNK_WACHTWOORD" \
-        MIJN_MOBIEL="$MIJN_MOBIEL" CHEAPCONNECT_HOST="$CHEAPCONNECT_HOST" \
+        MIJN_MOBIEL="$MIJN_MOBIEL" TRUNK_SERVER="$TRUNK_SERVER" \
         BREIN_URL="$BREIN_URL" BREIN_SLEUTEL="$BREIN_SLEUTEL" BREIN_MODEL="$BREIN_MODEL" \
         STT_MODEL="$STT_MODEL" WEB_POORT="$WEB_POORT" \
         bash /root/guest-setup.sh 2>&1 | tee "$LOG"

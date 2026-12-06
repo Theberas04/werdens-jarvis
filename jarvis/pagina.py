@@ -214,7 +214,7 @@ PAGINA = """<!doctype html>
           <button class="knop primair" id="gesprekknop">Bel mijn telefoon</button>
           <button class="knop" id="proefknop">Doe de proef</button>
         </div>
-        <p class="uitleg">Bellen gaat via je eigen Asterisk en de SIP-trunk van
+        <p class="uitleg">Bellen gaat via je eigen Asterisk en je SIP-server (CheapConnect, 3CX of andere). Stap: maak
         CheapConnect. De knop vraagt Asterisk om een gesprek; de rest doet deze dienst.</p>
       </div>
     </div>
@@ -308,8 +308,8 @@ function bewaar(){
       }
       var uit=['Opgeslagen.']; 
       if(d.asterisk_mislukt && d.asterisk_mislukt.length){ uit.push('Let op: '+d.asterisk_mislukt.join(', ')+' kon niet geschreven worden.'); }
-      if(d.trunk_ok){ uit.push('De trunk is geregistreerd bij CheapConnect.'); }
-      else { uit.push('De trunk is nog niet geregistreerd: controleer nummer en wachtwoord hierboven.'+(d.trunk_detail?(' ('+d.trunk_detail+')'):'')); }
+      if(d.trunk_ok){ uit.push('De trunk is geregistreerd bij je SIP-server.'); }
+      else { uit.push('De SIP-registratie is nog niet actief: controleer server, nummer en wachtwoord hierboven.'+(d.trunk_detail?(' ('+d.trunk_detail+')'):'')); }
       if(d.proef){ if(d.proef.klaar){ uit.push('Proef: spraak en brein doen het.'); } else { uit.push('Proef mislukte: '+(d.proef.fout||'onbekend')); } }
       if(d.herstart_nodig){ uit.push('Voor het nieuwe spraakmodel is een herstart nodig: systemctl restart jarvisd in de container.'); }
       toon(uit,!d.trunk_ok);

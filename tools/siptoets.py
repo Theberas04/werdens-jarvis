@@ -139,7 +139,7 @@ def main():
     conf = lees_pjsip()
     nummer = (env.get("TRUNK_NUMMER") or "").strip()
     wachtwoord = env.get("TRUNK_WACHTWOORD") or ""
-    host = (env.get("CHEAPCONNECT_HOST") or "voip.cheapconnect.net").strip()
+    host = (env.get("TRUNK_SERVER") or env.get("CHEAPCONNECT_HOST") or "voip.cheapconnect.net").strip()
 
     print("nummer in de instellingen : %s" % (nummer or "(leeg)"))
     print("wachtwoord in de instellingen: %d tekens" % len(wachtwoord))

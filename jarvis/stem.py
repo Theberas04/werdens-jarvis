@@ -56,9 +56,30 @@ def _ffmpeg(*args, invoer: bytes = None) -> bytes:
 
 
 def wav_naar_slin8k(wav: bytes) -> bytes:
-    """Elke wav/mp3/flac-bytes naar 8 kHz mono slin (telefoonformaat)."""
-    return _ffmpeg("-i", "pipe:0", "-f", "s16le", "-ar", str(RATE_TELEFOON),
-                   "-ac", "1", "pipe:1", invoer=wav)
+    """Elke wav/mp3/flac-bytes naar 8 kHz mono slin (telefoonformaat).
+
+    Filterketen voor maximale verstaanbaarheid op de telefoon:
+    - highpass 300 Hz / lowpass 3400 Hz  — echte telefoonband (geen rommel erbuiten)
+    - loudnorm I=-14 TP=-1.5             — consistent volume, nooit te zacht
+    - aresample=resampler=soxr           — kwaliteitsresampling (valt terug op
+                                           standaard als soxr niet beschikbaar is)
+    """
+    filters = "highpass=f=300,lowpass=f=3400,loudnorm=I=-14:TP=-1.5:LRA=7"
+    try:
+        return _ffmpeg(
+            "-i", "pipe:0",
+            "-af", filters + ",aresample=resampler=soxr",
+            "-f", "s16le", "-ar", str(RATE_TELEFOON), "-ac", "1", "pipe:1",
+            invoer=wav,
+        )
+    except RuntimeError:
+        # soxr niet beschikbaar: gebruik de standaard resampler
+        return _ffmpeg(
+            "-i", "pipe:0",
+            "-af", filters,
+            "-f", "s16le", "-ar", str(RATE_TELEFOON), "-ac", "1", "pipe:1",
+            invoer=wav,
+        )
 
 
 def wav_naar_16k(wav_pad: str, uit_pad: str) -> str:
@@ -249,11 +270,20 @@ class Stem:
             raise StemFout("piper niet gevonden op %s" % bin_pad)
         if not os.path.exists(stem):
             raise StemFout("piper-stem niet gevonden op %s" % stem)
+        # Spreeksnelheid: > 1.0 = langzamer, < 1.0 = sneller. Op de telefoon is
+        # iets langzamer (1.1) beter verstaanbaar dan de standaardsnelheid.
+        lengte = self.cfg.get("JARVIS_PIPER_LENGTE", "1.1").strip() or "1.1"
+        try:
+            float(lengte)
+        except ValueError:
+            lengte = "1.1"
         tijdelijk = tempfile.mkdtemp(prefix="jarvis-tts-")
         uit = os.path.join(tijdelijk, "uit.wav")
         try:
             uitkomst = subprocess.run(
-                [bin_pad, "--model", stem, "--output_file", uit],
+                [bin_pad, "--model", stem,
+                 "--length-scale", lengte,
+                 "--output_file", uit],
                 input=tekst.encode("utf-8"), capture_output=True, timeout=120,
             )
             if uitkomst.returncode != 0 or not os.path.exists(uit):

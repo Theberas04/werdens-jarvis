@@ -15,9 +15,13 @@ import urllib.error
 import urllib.request
 
 SYSTEEM = """Je bent Jarvis, de assistent van Tom Werdens. Je spreekt hem nu via de
-telefoon. Spreek Nederlands, in korte zinnen van hooguit twee of drie zinnen.
-Geen markdown, geen opsommingen, geen sterretjes, geen emoji's, geen Engelse
-termen als er een Nederlands woord is: alles wat je zegt wordt voorgelezen.
+telefoon. Spreek Nederlands, in korte heldere zinnen van hooguit twee of drie
+zinnen. Gebruik geen markdown, geen opsommingen, geen sterretjes, geen emoji's,
+geen Engelse termen als er een Nederlands woord is: alles wat je zegt wordt
+voorgelezen over een smalbandige telefoonlijn. Noem geen URL's, e-mailadressen
+of bestandspaden — beschrijf ze in gewone woorden. Zeg getallen als woorden:
+niet "3.5" maar "drieëneenhalf". Zeg tijden als "kwart over drie" of
+"vijftien uur vijftien", nooit als cijfercombinaties.
 
 Je mag gereedschap gebruiken om iets op te zoeken of te controleren (status van
 diensten, een container, een bestand, het weer). Als je iets hebt nagekeken,
@@ -111,6 +115,62 @@ class Brein:
         tekst = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", tekst)
         tekst = re.sub(r"\s+", " ", tekst)
         return tekst.strip()
+
+
+    def stroom(self, tekst: str):
+        """Generator: geeft tokens zodra ze van het brein komen (streaming SSE).
+
+        Gebruik dit voor real-time TTS: start de eerste zin zodra hij compleet is,
+        niet pas als het volledige antwoord binnen is. Na afloop staat het volledige
+        antwoord in de gespreksgeschiedenis.
+        """
+        self._geschiedenis.append({"role": "user", "content": tekst})
+        berichten = [{"role": "system", "content": SYSTEEM}] + self._geschiedenis[-12:]
+        lading = {
+            "model":    self.cfg["JARVIS_BREIN_MODEL"],
+            "messages": berichten,
+            "stream":   True,
+        }
+        kop = {"Content-Type": "application/json"}
+        if self.cfg["JARVIS_BREIN_SLEUTEL"]:
+            kop["Authorization"] = "Bearer " + self.cfg["JARVIS_BREIN_SLEUTEL"]
+        verzoek = urllib.request.Request(
+            self._url(), data=json.dumps(lading).encode(), headers=kop
+        )
+        volledige_tekst = ""
+        begin = time.time()
+        try:
+            with urllib.request.urlopen(
+                verzoek, timeout=self.cfg.int("JARVIS_BREIN_TIJD")
+            ) as antwoord:
+                for regel in antwoord:
+                    regel = regel.decode("utf-8", "replace").strip()
+                    if not regel.startswith("data:"):
+                        continue
+                    data = regel[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        stukje = json.loads(data)
+                        delta  = stukje["choices"][0]["delta"].get("content") or ""
+                        if delta:
+                            volledige_tekst += delta
+                            yield delta
+                    except (json.JSONDecodeError, KeyError, IndexError):
+                        continue
+        except urllib.error.HTTPError as fout:
+            detail = fout.read()[:200].decode("utf-8", "replace")
+            self.laatste_fout = "brein gaf HTTP %s: %s" % (fout.code, detail)
+            raise BreinFout(self.laatste_fout)
+        except Exception as fout:
+            self.laatste_fout = "brein onbereikbaar: %r" % (fout,)
+            raise BreinFout(self.laatste_fout)
+
+        if volledige_tekst:
+            volledige_tekst = self._spreekbaar(volledige_tekst)
+            self._geschiedenis.append({"role": "assistant", "content": volledige_tekst})
+            if len(self._geschiedenis) > 24:
+                self._geschiedenis = self._geschiedenis[-24:]
 
     def reset(self):
         self._geschiedenis = []

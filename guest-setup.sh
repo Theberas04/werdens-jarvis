@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # JARVIS-GUEST-SETUP
-# JARVIS-GUEST-VERSIE=2
+# JARVIS-GUEST-VERSIE=4
 #
 # Zet Jarvis neer in deze container: Asterisk met een SIP-trunk, whisper.cpp,
 # piper en de dienst jarvisd. Wordt gestart door jarvis.sh op de Proxmox-host.
@@ -9,7 +9,7 @@
 #   REPO, BRANCH, REPO_RAW
 #   TRUNK_NUMMER, TRUNK_WACHTWOORD, MIJN_MOBIEL
 #   BREIN_URL, BREIN_SLEUTEL, BREIN_MODEL
-#   STT_MODEL (base of small), WEB_POORT, CHEAPCONNECT_HOST
+#   STT_MODEL (base of small), WEB_POORT, TRUNK_SERVER
 set -uo pipefail
 
 REPO="${REPO:-Theberas04/werdens-jarvis}"
@@ -24,7 +24,7 @@ BREIN_SLEUTEL="${BREIN_SLEUTEL:-}"
 BREIN_MODEL="${BREIN_MODEL:-hermes-agent}"
 STT_MODEL="${STT_MODEL:-base}"
 WEB_POORT="${WEB_POORT:-8099}"
-CHEAPCONNECT_HOST="${CHEAPCONNECT_HOST:-voip.cheapconnect.net}"
+TRUNK_SERVER="${TRUNK_SERVER:-${CHEAPCONNECT_HOST:-voip.cheapconnect.net}}"
 
 WHISPER_TAG="${WHISPER_TAG:-v1.8.7}"
 PIPER_TAG="${PIPER_TAG:-v1.2.0}"
@@ -348,7 +348,7 @@ cat > /etc/jarvis/jarvis.env <<EOF
 # --- telefoonlijn (CheapConnect SIP-trunk) ---------------------------------
 TRUNK_NUMMER=$TRUNK_NUMMER
 TRUNK_WACHTWOORD=$TRUNK_WACHTWOORD
-CHEAPCONNECT_HOST=$CHEAPCONNECT_HOST
+TRUNK_SERVER=$TRUNK_SERVER
 # Naar welk nummer Jarvis jou belt, in internationaal formaat zonder + (31612345678)
 MIJN_MOBIEL=$MIJN_MOBIEL
 

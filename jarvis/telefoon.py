@@ -13,51 +13,33 @@ tempo. Sneller sturen laat Asterisk zijn buffer vollopen en dan hapert de stem.
 
 Zelf bellen gaat via de Asterisk Manager Interface: een regelgebaseerd
 tekstprotocol op poort 5038. We sturen één ``Originate`` en lezen het antwoord.
+
+Barge-in
+--------
+De ``Gesprek``-klasse leest altijd van de socket in een achtergrond-draad. Zo
+kunnen lezen (gesprek volgen) en schrijven (spreken) tegelijk plaatsvinden
+zonder dat de socket gedeeld wordt over meerdere threads. Zodra de luisteraar
+een signaal boven de drempel stuurt terwijl Jarvis aan het spreken is, zet de
+leesdraad een Event; ``zeg()`` stopt dan zodra het huidige 20 ms-blokje klaar
+is.
 """
+import array
 import queue
 import socket
 import threading
 import time
 
 TYPE_EINDE = 0x00
-TYPE_UUID = 0x01
-TYPE_DTMF = 0x03
+TYPE_UUID  = 0x01
+TYPE_DTMF  = 0x03
 TYPE_AUDIO = 0x10
 
-FRAME_MS = 20
+FRAME_MS    = 20
 FRAME_BYTES = 320  # 8 kHz * 2 bytes * 20 ms
 
 
 class AudioSocketFout(RuntimeError):
     pass
-
-
-def lees_blok(verbinding, logger=None):
-    """Lees één bericht; geeft (type, lading) of None bij einde verbinding."""
-    kop = _lees_precies(verbinding, 3)
-    if not kop:
-        return None
-    soort = kop[0]
-    lengte = int.from_bytes(kop[1:3], "big")
-    lading = _lees_precies(verbinding, lengte) if lengte else b""
-    if lading is None:
-        return None
-    return soort, lading
-
-
-def _lees_precies(verbinding, aantal):
-    brokken = []
-    over = aantal
-    while over > 0:
-        try:
-            brok = verbinding.recv(over)
-        except (ConnectionResetError, OSError):
-            return None
-        if not brok:
-            return None
-        brokken.append(brok)
-        over -= len(brok)
-    return b"".join(brokken)
 
 
 def maak_audio_blok(slin: bytes) -> bytes:
@@ -105,7 +87,7 @@ class AudioSocketServer:
     def _veilig(self, verbinding, adres):
         try:
             self.bij_gesprek(Gesprek(verbinding, adres, self.log))
-        except Exception as fout:  # nooit de luisteraar laten sterven
+        except Exception as fout:
             self.log("telefoon: gesprek van %s eindigde met fout: %r" % (adres[0], fout))
         finally:
             try:
@@ -122,81 +104,130 @@ class AudioSocketServer:
 
 
 class Gesprek:
-    """Eén telefoongesprek: audio erin, audio eruit, op tempo."""
+    """Eén telefoongesprek: audio erin, audio eruit, op tempo.
 
-    def __init__(self, verbinding, adres, log=print):
+    De leesdraad leest altijd van de socket en zet audio-frames in een
+    wachtrij. Zo kunnen zeg() (schrijven) en lees() (wachtrij) veilig tegelijk
+    lopen: de socket heeft maar één lezer (de leesdraad) en maar één schrijver
+    (zeg() vanuit de hoofddraad), wat exact overeenkomt met hoe TCP werkt.
+
+    Barge-in: de leesdraad zet _barge_in als de beller boven de drempel komt.
+    zeg() stopt dan na het huidige 20 ms-blokje.
+    """
+
+    def __init__(self, verbinding, adres, log=print, drempel=450):
         self.verbinding = verbinding
         self.adres = adres
         self.log = log
         self.uuid = ""
-        self._schrijfslot = threading.Lock()
-        self._spreekslot = threading.Lock()
-        self._stop = threading.Event()
-        self.gestopt = False
-        self.dtmf = queue.Queue()
-        self._buffer = b""          # wat we al binnenkregen maar nog niet konden lezen
+        self._schrijfslot  = threading.Lock()
+        self._spreekslot   = threading.Lock()
+        self.gestopt       = False
+        self.dtmf          = queue.Queue()
+        self._inkomst      = queue.Queue(maxsize=500)   # ~10 s buffer
+        self._barge_in     = threading.Event()
+        self._barge_in_drempel = drempel
+        # leesdraad starten nadat socket-timeout al is gezet door AudioSocketServer
+        self._leesdraad = threading.Thread(
+            target=self._lees_lus, name="audiolees", daemon=True
+        )
+        self._leesdraad.start()
 
-    # --------------------------------------------------------------- lezen
+    # --------------------------------------------------------------- leesdraad
 
-    def _pak_frame(self):
-        """Haal één compleet bericht uit de buffer, of None."""
-        if len(self._buffer) < 3:
-            return None
-        soort = self._buffer[0]
-        lengte = int.from_bytes(self._buffer[1:3], "big")
-        if len(self._buffer) < 3 + lengte:
-            return None
-        lading = self._buffer[3:3 + lengte]
-        self._buffer = self._buffer[3 + lengte:]
-        return soort, lading
-
-    def lees(self, time_out=0.5):
-        """Volgend bericht, ("stilte", b"") bij niets, of None als het klaar is.
-
-        Een time-out is geen afgebroken gesprek: halve blokjes worden in de
-        buffer bewaard tot ze compleet zijn. Anders lijkt elke stilte op de lijn
-        een opgehangen telefoon.
-        """
-        eind = time.monotonic() + time_out
-        while True:
-            frame = self._pak_frame()
-            if frame is not None:
-                return frame
-            rest = eind - time.monotonic()
-            if rest <= 0:
-                return ("stilte", b"")
-            self.verbinding.settimeout(rest)
+    def _lees_lus(self):
+        """Enige thread die van de socket leest."""
+        buf = b""
+        while not self.gestopt:
+            # haal data op
             try:
                 brok = self.verbinding.recv(8192)
             except socket.timeout:
-                return ("stilte", b"")
+                # geen data; zet stilte-markering in wachtrij voor de luister-lus
+                try:
+                    self._inkomst.put_nowait(("stilte", b""))
+                except queue.Full:
+                    pass
+                continue
             except OSError:
-                return None
+                break
             if not brok:
+                break
+            buf += brok
+            # parseer alle complete berichten in de buffer
+            while len(buf) >= 3:
+                soort = buf[0]
+                lengte = int.from_bytes(buf[1:3], "big")
+                if len(buf) < 3 + lengte:
+                    break
+                lading = buf[3:3 + lengte]
+                buf = buf[3 + lengte:]
+                if soort == TYPE_UUID:
+                    self.uuid = lading.hex()
+                elif soort == TYPE_DTMF:
+                    try:
+                        self.dtmf.put_nowait(lading.decode("ascii", "ignore"))
+                    except queue.Full:
+                        pass
+                    # DTMF 0 = ophangen
+                    if lading == b"0":
+                        self.gestopt = True
+                        return
+                elif soort == TYPE_EINDE:
+                    self.gestopt = True
+                    return
+                elif soort == TYPE_AUDIO:
+                    if self._rms(lading) > self._barge_in_drempel:
+                        self._barge_in.set()
+                    try:
+                        self._inkomst.put_nowait((TYPE_AUDIO, lading))
+                    except queue.Full:
+                        pass   # volle buffer: gooi frame weg
+
+        self.gestopt = True
+        # wekker voor lees() dat op de wachtrij staat te wachten
+        try:
+            self._inkomst.put_nowait(None)
+        except queue.Full:
+            pass
+
+    # --------------------------------------------------------------- lezen (wachtrij)
+
+    def lees(self, time_out=0.5):
+        """Volgend bericht uit de wachtrij; ("stilte", b"") bij lege buffer."""
+        try:
+            frame = self._inkomst.get(timeout=time_out)
+            if frame is None:
+                self.gestopt = True
                 return None
-            self._buffer += brok
+            return frame
+        except queue.Empty:
+            return ("stilte", b"")
 
-    def verwerk(self, soort_en_lading):
-        if soort_en_lading is None:
+    def verwerk(self, bericht):
+        """Compatibiliteitslaag voor bestaande aanroepen buiten de leesdraad."""
+        if bericht is None:
             self.gestopt = True
             return None
-        soort, lading = soort_en_lading
-        if soort == TYPE_UUID:
-            self.uuid = lading.hex()
-        elif soort == TYPE_DTMF:
-            try:
-                self.dtmf.put(lading.decode("ascii", "ignore"))
-            except Exception:
-                pass
-        elif soort == TYPE_EINDE:
-            self.gestopt = True
-            return None
-        return soort, lading
+        return bericht
 
-    # ------------------------------------------------------------- schrijven
+    # ----------------------------------------------------- barge-in
 
-    def zeg(self, slin: bytes, stopbaar=None):
-        """Speel audio af op tempo. Geeft True terug als het helemaal ging."""
+    def barge_in(self) -> bool:
+        """True als de beller nu spreekt (boven de drempel). Gebruik als stopbaar."""
+        return self._barge_in.is_set()
+
+    def reset_barge_in(self):
+        """Verwijder het barge-in-signaal; aanroepen vóórdat je gaat luisteren."""
+        self._barge_in.clear()
+
+    # --------------------------------------------------------------- schrijven
+
+    def zeg(self, slin: bytes, stopbaar=None) -> bool:
+        """Speel audio af op tempo. Stopt vroeg als stopbaar() True geeft.
+
+        Geeft True terug als het helemaal afgespeeld is, anders False.
+        """
         if not slin:
             return True
         with self._spreekslot:
@@ -216,11 +247,11 @@ class Gesprek:
                     self.gestopt = True
                     return False
                 gezonden += 1
-                doel = begin + gezonden * FRAME_MS / 1000.0
+                doel  = begin + gezonden * FRAME_MS / 1000.0
                 wacht = doel - time.monotonic()
                 if wacht > 0:
                     time.sleep(wacht)
-            return True
+        return True
 
     def hang_op(self):
         self.gestopt = True
@@ -230,16 +261,34 @@ class Gesprek:
         except OSError:
             pass
 
+    # --------------------------------------------------------------- hulp
+
+    @staticmethod
+    def _rms(lading: bytes) -> int:
+        """Ruwe luidheid (RMS) van een blokje 8 kHz slin."""
+        if len(lading) < 2:
+            return 0
+        waarden = array.array("h")
+        waarden.frombytes(lading[: len(lading) - (len(lading) % 2)])
+        if not waarden:
+            return 0
+        som = 0
+        n   = 0
+        for i in range(0, len(waarden), 4):
+            som += waarden[i] * waarden[i]
+            n   += 1
+        return int((som / max(n, 1)) ** 0.5)
+
 
 class AsteriskAMI:
     """Klein stukje AMI: genoeg om een gesprek op te zetten."""
 
     def __init__(self, host, poort, gebruiker, wachtwoord, log=print):
-        self.host = host
-        self.poort = poort
+        self.host      = host
+        self.poort     = poort
         self.gebruiker = gebruiker
         self.wachtwoord = wachtwoord
-        self.log = log
+        self.log       = log
 
     def _verbind(self, time_out=8):
         sok = socket.create_connection((self.host, self.poort), timeout=time_out)
@@ -250,10 +299,10 @@ class AsteriskAMI:
             sok.close()
             raise AudioSocketFout("geen AMI-begroeting van %s:%d" % (self.host, self.poort))
         self._stuur(bestand, {
-            "Action": "Login",
+            "Action":   "Login",
             "Username": self.gebruiker,
-            "Secret": self.wachtwoord,
-            "Events": "off",
+            "Secret":   self.wachtwoord,
+            "Events":   "off",
         })
         antwoord = self._lees_antwoord(bestand)
         if antwoord.get("Response") != "Success":
@@ -269,7 +318,7 @@ class AsteriskAMI:
     @staticmethod
     def _lees_antwoord(bestand, tijd=15):
         velden = {}
-        eind = time.time() + tijd
+        eind   = time.time() + tijd
         while time.time() < eind:
             regel = bestand.readline()
             if not regel:
@@ -289,13 +338,13 @@ class AsteriskAMI:
         sok, bestand = self._verbind()
         try:
             velden = {
-                "Action": "Originate",
-                "Channel": "PJSIP/%s@cheapconnect" % nummer,
-                "Context": context,
-                "Exten": wachtrij,
+                "Action":   "Originate",
+                "Channel":  "PJSIP/%s@trunk" % nummer,
+                "Context":  context,
+                "Exten":    wachtrij,
                 "Priority": "1",
-                "Timeout": "45000",
-                "Async": "true",
+                "Timeout":  "45000",
+                "Async":    "true",
                 "ActionID": "jarvis-%d" % int(time.time()),
             }
             if beller:
@@ -304,7 +353,7 @@ class AsteriskAMI:
                 velden["Variable"] = "%s=%s" % (sleutel, waarde)
             self._stuur(bestand, velden)
             antwoord = self._lees_antwoord(bestand)
-            gelukt = antwoord.get("Response") == "Success"
+            gelukt   = antwoord.get("Response") == "Success"
             if not gelukt:
                 self.log("AMI: bellen naar %s geweigerd: %s" % (nummer, antwoord.get("Message", "?")))
             return gelukt, antwoord.get("Message", "")
@@ -326,3 +375,18 @@ class AsteriskAMI:
             return {"klaar": antwoord.get("Response") == "Success"}
         finally:
             sok.close()
+
+
+def slin_naar_wav(slin: bytes, pad: str):
+    """Schrijf raw slin (8 kHz, 16-bit, mono) als WAV-bestand."""
+    import struct
+    n     = len(slin)
+    kop   = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + n, b"WAVE",
+        b"fmt ", 16, 1, 1,     # PCM, mono
+        8000, 8000 * 2, 2, 16,  # samplerate, byterate, block, bits
+        b"data", n,
+    )
+    with open(pad, "wb") as f:
+        f.write(kop + slin)

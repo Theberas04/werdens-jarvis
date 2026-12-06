@@ -68,6 +68,7 @@ class Config:
         # lokale piper
         "JARVIS_PIPER_BIN": "/opt/jarvis/bin/piper/piper",
         "JARVIS_PIPER_STEM": "/opt/jarvis/modellen/nl_NL-rdh-medium.onnx",
+        "JARVIS_PIPER_LENGTE": "1.1",   # spreeksnelheid: 1.0=normaal, 1.1=10% langzamer
         # brein: elke OpenAI-compatible chat-endpoint
         "JARVIS_BREIN_URL": "http://127.0.0.1:8642/v1",
         "JARVIS_BREIN_SLEUTEL": "",
@@ -76,7 +77,7 @@ class Config:
         # gesprek
         "JARVIS_BEGROETING": "Met Jarvis. Waarmee kan ik helpen?",
         "JARVIS_MAX_GESPREK": "600",
-        "JARVIS_STILTE_MS": "650",
+        "JARVIS_STILTE_MS": "400",
         "JARVIS_DREMPEL": "450",
         "JARVIS_MIN_SPRAAK_MS": "350",
         "JARVIS_DEBUG": "0",
@@ -84,7 +85,7 @@ class Config:
         # telefonie
         "TRUNK_NUMMER": "",
         "TRUNK_WACHTWOORD": "",
-        "CHEAPCONNECT_HOST": "voip.cheapconnect.net",
+        "TRUNK_SERVER": "voip.cheapconnect.net",
         "MIJN_MOBIEL": "",
         "JARVIS_KIESTIJD": "45",
         # Asterisk Manager Interface (zelf bellen)
