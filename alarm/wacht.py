@@ -110,6 +110,12 @@ def een_ronde(cfg, staat, proef=False, nu=None, jarvis_url=None):
     for controle in cfg.get("controles", []):
         naam = controle.get("naam") or controle.get("url", "?")
         goed, detail = controleer(controle)
+        if proef:
+            # Een proef toont altijd de toestand per controle, ook als er niets
+            # verandert. Anders lijkt een proef leeg terwijl er juist iets mis
+            # is (bijvoorbeeld: alle adressen staan nog op het voorbeeld-IP).
+            gebeurtenissen.append({"naam": naam, "soort": "meting",
+                                   "goed": goed, "detail": detail})
         vorige = dict(staat.get(naam, {}))
         was_goed = vorige.get("goed")
         staat[naam] = dict(vorige)
@@ -193,9 +199,16 @@ def main(argv=None):
 
     nieuwe_staat, gebeurtenissen = een_ronde(cfg, staat, proef=argumenten.proef,
                                               jarvis_url=argumenten.jarvis)
-    bewaar_json(argumenten.staat, nieuwe_staat)
+    # Eerst tonen, dan pas bewaren. Zo blijft de uitvoer zichtbaar ook als het
+    # wegschrijven van de staat mislukt (bijvoorbeeld geen rechten op
+    # /var/lib/jarvis). En een proef verandert niets, dus die schrijft niet weg.
     for g in gebeurtenissen:
         print(json.dumps(g, ensure_ascii=False))
+    if not argumenten.proef:
+        try:
+            bewaar_json(argumenten.staat, nieuwe_staat)
+        except OSError as fout:
+            print("[letop] kon de staat niet bewaren: %s" % fout, file=sys.stderr)
     return 0
 
 
