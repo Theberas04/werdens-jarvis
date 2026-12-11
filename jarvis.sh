@@ -97,7 +97,7 @@ stap "Installatiebestanden ophalen"
 # CDN met Cache-Control: max-age=300, dus een verse push kan daar tot vijf
 # minuten oud blijven — en dan installeert de container een oude versie zonder
 # dat iemand dat ziet. De API en jsDelivr zijn wel vers; raw is de terugval.
-GUEST_VERSIE_MIN="${GUEST_VERSIE_MIN:-7}"
+GUEST_VERSIE_MIN="${GUEST_VERSIE_MIN:-8}"
 haal_vers() {
     haal_pad="$1"; haal_doel="$2"
     if curl -fsSL --max-time 60 -H 'Accept: application/vnd.github.raw' \
@@ -336,7 +336,7 @@ if ! grep -q "ZELFTEST OK" "$LOG"; then
     # Nog geen fout: meestal is het brein of de lijn nog niet ingevuld.
     let_op "de zelftest is nog niet helemaal geslaagd (spraak of brein)"
     zeg  "     Vul je gegevens in op http://$IP:$WEB_POORT/instellingen en kijk daarna met:"
-    zeg  "     pct exec $CTID -- bash -c 'cd /opt/jarvis && python3 -m jarvis.jarvisd --zelftest'"
+    zeg  "     pct exec $CTID -- jarvis zelftest"
 fi
 
 # ---------------------------------------------------- controle buitenaf
@@ -384,7 +384,7 @@ zeg "  van CheapConnect en je mobiele nummer in; Asterisk laadt de trunk meteen 
 zeg ""
 zeg "  Zo bel je Jarvis:      jouw CheapConnect-nummer  ->  container $CTID"
 zeg "  Zo belt Jarvis jou:    knop op de statuspagina, of:"
-zeg "     pct exec $CTID -- bash -c 'cd /opt/jarvis && python3 -m jarvis.jarvisd --bel \"De back-up is klaar.\"'"
+zeg "     pct exec $CTID -- jarvis bel \"De back-up is klaar.\""
 zeg ""
 zeg "  Instellingen:  /etc/jarvis/jarvis.env   (daarna: pct exec $CTID -- systemctl restart jarvisd)"
 zeg "  Controles:     /etc/jarvis/waken.json   (wat de waakhond in de gaten houdt)"

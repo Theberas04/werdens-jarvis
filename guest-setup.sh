@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # JARVIS-GUEST-SETUP
-# JARVIS-GUEST-VERSIE=7
+# JARVIS-GUEST-VERSIE=8
 #
 # Zet Jarvis neer in deze container: Asterisk met een SIP-trunk, whisper.cpp,
 # piper en de dienst jarvisd. Wordt gestart door jarvis.sh op de Proxmox-host.
@@ -436,6 +436,36 @@ for eenheid in jarvisd.service jarvis-wacht.service jarvis-wacht.timer; do
 done
 chmod 644 /etc/systemd/system/jarvisd.service /etc/systemd/system/jarvis-wacht.service /etc/systemd/system/jarvis-wacht.timer 2>/dev/null || true
 systemctl daemon-reload
+
+# hulpcommando: draai opdrachten altijd vanuit de programmamap. Via
+# 'pct exec <ctid> -- jarvis ...' is elke regel een nieuw proces, dus een losse
+# 'cd' werkt daar niet; daarom zit de cd hierbinnen. Zonder dit krijg je
+# "No module named 'jarvis'/'alarm'/'tools'".
+cat > /usr/local/bin/jarvis <<'JARVIS_HULP'
+#!/bin/sh
+# Jarvis-opdrachten vanuit de programmamap. Werkt ook via pct exec.
+cd /opt/jarvis || exit 1
+opdracht="$1"; [ $# -gt 0 ] && shift
+case "$opdracht" in
+  zelftest)     exec python3 -m jarvis.jarvisd --zelftest "$@" ;;
+  bel)          exec python3 -m jarvis.jarvisd --bel "$@" ;;
+  gesprek)      exec python3 -m jarvis.jarvisd --gesprek "$@" ;;
+  waakhond)     exec python3 -m alarm.wacht "$@" ;;
+  proefgesprek) exec python3 -m tools.proefgesprek "$@" ;;
+  ""|help|-h|--help)
+    echo "gebruik: jarvis {zelftest|bel \"tekst\"|gesprek|waakhond [--proef|--toon]|proefgesprek --vraag x.wav --uit y.wav}" >&2
+    exit 2 ;;
+  *) echo "onbekende opdracht: $opdracht (probeer: jarvis help)" >&2; exit 2 ;;
+esac
+JARVIS_HULP
+chmod 755 /usr/local/bin/jarvis && ok "hulpcommando /usr/local/bin/jarvis"
+
+# korte naam voor de waakhond, zodat je niet 'jarvis waakhond' hoeft te typen
+cat > /usr/local/bin/jarvis-waakhond <<'JARVIS_WAAK'
+#!/bin/sh
+exec /usr/local/bin/jarvis waakhond "$@"
+JARVIS_WAAK
+chmod 755 /usr/local/bin/jarvis-waakhond
 
 # waakhond-controles: alleen als er nog geen bestand staat
 if [ ! -f /etc/jarvis/waken.json ]; then

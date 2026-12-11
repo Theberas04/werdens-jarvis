@@ -121,24 +121,22 @@ journalctl -u jarvisd -f        # meelezen tijdens een gesprek
 
 ## Handige commando's
 
-In de container, vanuit de map van de programmatuur:
+Er staat een hulpcommando `jarvis` in de container. Het draait elke opdracht
+vanuit de programmamap, dus je hoeft nooit zelf `cd /opt/jarvis` te doen — ook
+niet via `pct exec` vanaf de Proxmox-host.
 
 ```bash
-cd /opt/jarvis
-
-# Wie belt er, en wat zegt hij?
-python3 -m jarvis.jarvisd --zelftest
-
-# Een melding laten voorlezen (belt echt)
-python3 -m jarvis.jarvisd --bel "De back-up is klaar."
-
-# Bellen voor een gesprek, zonder melding
-python3 -m jarvis.jarvisd --gesprek
-
-# De waakhond één ronde laten doen, zonder te bellen
-python3 -m alarm.wacht --proef
-python3 -m alarm.wacht --toon
+# Vanaf de Proxmox-host:
+pct exec <ctid> -- jarvis zelftest        # wie belt er, en wat zegt hij?
+pct exec <ctid> -- jarvis bel "De back-up is klaar."
+pct exec <ctid> -- jarvis gesprek         # bellen voor een gesprek, zonder melding
+pct exec <ctid> -- jarvis waakhond --proef   # waakhond één ronde, zonder te bellen
+pct exec <ctid> -- jarvis waakhond --toon    # de onthouden staat
+pct exec <ctid> -- jarvis help
 ```
+
+In de container zelf mag je ook `jarvis zelftest` typen; het commando zit in
+`/usr/local/bin/jarvis`.
 
 ## Een eigen brein kiezen (en tussen meerdere wisselen)
 
