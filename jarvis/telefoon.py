@@ -211,6 +211,19 @@ class Gesprek:
             return None
         return bericht
 
+    def leeg_invoer(self):
+        """Gooi alles weg wat nog in de wachtrij staat.
+
+        Aanroepen vóórdat je gaat luisteren. Zonder dit begint het luisteren met
+        de echo van onze eigen stem (plus stilte-markeringen) die zich tijdens
+        het spreken heeft opgehoopt.
+        """
+        while True:
+            try:
+                self._inkomst.get_nowait()
+            except queue.Empty:
+                break
+
     # ----------------------------------------------------- barge-in
 
     def barge_in(self) -> bool:

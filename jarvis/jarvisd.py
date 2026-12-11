@@ -139,6 +139,14 @@ class Jarvis:
                 self.log("  brein: %s" % fout)
                 self._zeg(g, "Ik kan mijn taalmodel even niet bereiken. Probeer het straks nog eens.")
                 continue
+            except Exception as fout:
+                # Een hapering in de spraaklaag, de lijn of het netwerk mag het
+                # gesprek niet beeindigen. Meld het, ga door met de volgende
+                # beurt. (Zonder deze tak stierf de hele oproep zodra de
+                # remote spraaklaag een keer een fout teruggaf.)
+                self.log("  beurt mislukte, ga door: %r" % (fout,))
+                self._zeg(g, "Daar ging iets mis. Zeg het nog eens.")
+                continue
             self.log("  Jarvis (%.1f s): %s" % (seconden, antwoord))
             gesprek["beurten"].append({"rol": "jarvis", "tekst": antwoord, "seconden": seconden})
         if not g.gestopt:
@@ -154,7 +162,7 @@ class Jarvis:
         """Enkelvoudige TTS (voor begroeting, fouten en korte berichten)."""
         try:
             slin = self.stem.tts(tekst)
-        except StemFout as fout:
+        except Exception as fout:
             self.log("  spraak uit mislukt: %s" % fout)
             return
         g.zeg(slin, stopbaar=g.barge_in)
@@ -217,7 +225,7 @@ class Jarvis:
                 eerste_seconden = round(time.time() - begin, 2)
             try:
                 slin = self.stem.tts(schoon)
-            except StemFout as f:
+            except Exception as f:
                 self.log("  tts-fout in stroom: %s" % f)
                 return True   # sla de zin over, ga door
             gespeeld += 1
@@ -241,7 +249,7 @@ class Jarvis:
                 volledige += waarde   # bewaar voor de gesprekshistorie
                 # splits op duidelijke zinsgrens: .!? gevolgd door spatie/nl
                 while True:
-                    m = _re.search(r"[.!?][\s\n]", buffer)
+                    m = re.search(r"[.!?][\s\n]", buffer)
                     if m:
                         zin    = buffer[:m.end()].strip()
                         buffer = buffer[m.end():]
@@ -253,7 +261,7 @@ class Jarvis:
                         continue
                     # lange buffer zonder zinsgrens: splits op komma
                     if len(buffer) > 100:
-                        m2 = _re.search(r"[,;]\s", buffer)
+                        m2 = re.search(r"[,;]\s", buffer)
                         if m2:
                             zin    = buffer[:m2.end()].strip()
                             buffer = buffer[m2.end():]
@@ -265,6 +273,8 @@ class Jarvis:
                             continue
                     # nog geen grens: wacht op meer tokens
                     break
+        except Exception as fout:
+            self.log("  stroom mislukte: %r" % (fout,))
         finally:
             denkpauze_timer.cancel()
 
@@ -278,6 +288,12 @@ class Jarvis:
 
     def _luister(self, g: Gesprek):
         """Wacht op één uiting en geef de tekst terug (None = gesprek over)."""
+        # Gooi weg wat nog in de wachtrij staat. Tijdens het spreken loopt de
+        # leesdraad door en vult de wachtrij met echo van onze eigen stem plus
+        # stilte-markeringen. Begint het luisteren zonder die rommel weg te
+        # gooien, dan ziet de VAD meteen "spraak" en hoort de assistent zijn
+        # eigen stem als antwoord van de beller.
+        g.leeg_invoer()
         drempel = self.cfg.int("JARVIS_DREMPEL")
         stilte_doel = self.cfg.int("JARVIS_STILTE_MS") / 1000.0
         min_spraak = self.cfg.int("JARVIS_MIN_SPRAAK_MS") / 1000.0
@@ -364,7 +380,7 @@ class Jarvis:
             tekst = self.stem.stt(pad)
             self.log("  gehoord in %.1f s: %s" % (time.time() - begin, tekst or "(niets)"))
             return tekst
-        except StemFout as fout:
+        except Exception as fout:
             self.log("  spraak in mislukt: %s" % fout)
             return ""
         finally:

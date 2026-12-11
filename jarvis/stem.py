@@ -185,11 +185,23 @@ class Stem:
     # ------------------------------------------------------------ spraak in
 
     def stt(self, wav_pad: str) -> str:
-        """Tekst uit een wav-bestand (8 of 16 kHz, maakt niet uit)."""
-        if self.modus() == "remote" and self.cfg["JARVIS_STT_URL"]:
-            tekst = self._stt_remote(wav_pad)
-        else:
-            tekst = self._stt_lokaal(wav_pad)
+        """Tekst uit een wav-bestand (8 of 16 kHz, maakt niet uit).
+
+        Gooit altijd ``StemFout`` bij een fout — nooit een HTTPError, URLError
+        of RuntimeError. De gesprekslus vangt alleen ``StemFout`` af; een ruwe
+        uitzondering hier liet de hele oproep sterven zodra de spraaklaag één
+        keer haperde.
+        """
+        try:
+            if self.modus() == "remote" and self.cfg["JARVIS_STT_URL"]:
+                tekst = self._stt_remote(wav_pad)
+            else:
+                tekst = self._stt_lokaal(wav_pad)
+        except StemFout:
+            raise
+        except Exception as fout:
+            self._laatste_fout = "spraak in: %r" % (fout,)
+            raise StemFout(self._laatste_fout)
         tekst = re.sub(r"\s+", " ", tekst or "").strip()
         # whisper zet soms een vage aanloop voor de eigenlijke zin
         tekst = re.sub(r"^(oké|oke|eh|hmm)[,.\s]+", "", tekst, flags=re.I)
@@ -253,15 +265,24 @@ class Stem:
     # ----------------------------------------------------------- spraak uit
 
     def tts(self, tekst: str) -> bytes:
-        """Tekst naar telefoonaudio: 8 kHz slin, klaar om te versturen."""
+        """Tekst naar telefoonaudio: 8 kHz slin, klaar om te versturen.
+
+        Gooit altijd ``StemFout`` bij een fout (zie ``stt()``).
+        """
         tekst = kaal_voor_spraak(tekst)
         if not tekst:
             return b""
-        if self.modus() == "remote" and self.cfg["JARVIS_TTS_URL"]:
-            wav = self._tts_remote(tekst)
-        else:
-            wav = self._tts_lokaal(tekst)
-        return wav_naar_slin8k(wav)
+        try:
+            if self.modus() == "remote" and self.cfg["JARVIS_TTS_URL"]:
+                wav = self._tts_remote(tekst)
+            else:
+                wav = self._tts_lokaal(tekst)
+            return wav_naar_slin8k(wav)
+        except StemFout:
+            raise
+        except Exception as fout:
+            self._laatste_fout = "spraak uit: %r" % (fout,)
+            raise StemFout(self._laatste_fout)
 
     def _tts_lokaal(self, tekst: str) -> bytes:
         bin_pad = self.cfg["JARVIS_PIPER_BIN"]
