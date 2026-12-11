@@ -110,16 +110,19 @@ class Jarvis:
 
     def _beurt_wissel(self, g: Gesprek, gesprek, begroeting=False):
         max_seconden = self.cfg.int("JARVIS_MAX_GESPREK")
+        # Barge-in-drempel uit de instellingen (iets hoger dan de VAD-drempel,
+        # zodat onze eigen echo geen onderbreking lijkt).
+        g._barge_in_drempel = self.cfg.int("JARVIS_BARGE_DREMPEL")
         self.brein.reset()
         if begroeting:
             tekst = self.cfg["JARVIS_BEGROETING"]
             self._zeg(g, tekst)
             gesprek["beurten"].append({"rol": "jarvis", "tekst": tekst})
         while not g.gestopt and (time.time() - self._gesprek_start(g)) < max_seconden:
-            # Echo guard: wacht kort na het spreken zodat de echo van onze stem
-            # de lijn verlaat voor we gaan luisteren. Zonder deze pauze pakt de
-            # luisteraar het staartje van onze eigen stem op.
-            time.sleep(0.40)
+            # Echo guard: heel even wachten zodat de echo van onze eigen stem de
+            # lijn verlaat; _luister() gooit de wachtrij daarna alsnog leeg.
+            # Kort houden — dit is dode lucht voor de beller.
+            time.sleep(self.cfg.int("JARVIS_ECHO_GUARD_MS") / 1000.0)
             g.reset_barge_in()   # begin vers: barge-in van vorig antwoord vergeten
             spraak = self._luister(g)
             if spraak is None:
@@ -210,7 +213,8 @@ class Jarvis:
                     g.zeg(slin, stopbaar=g.barge_in)
                 except Exception:
                     pass
-        denkpauze_timer = threading.Timer(3.0, _denkpauze)
+        denkpauze_timer = threading.Timer(
+            self.cfg.int("JARVIS_DENKPAUZE_MS") / 1000.0, _denkpauze)
         denkpauze_timer.daemon = True
         denkpauze_timer.start()
 
@@ -259,8 +263,9 @@ class Jarvis:
                                 denkpauze_timer.cancel()
                                 return volledige.strip(), eerste_seconden or 0
                         continue
-                    # lange buffer zonder zinsgrens: splits op komma
-                    if len(buffer) > 100:
+                    # lange buffer zonder zinsgrens: splits eerder op komma/question
+                    # zodat de eerste woorden al klinken terwijl de rest nog komt
+                    if len(buffer) > 70:
                         m2 = re.search(r"[,;]\s", buffer)
                         if m2:
                             zin    = buffer[:m2.end()].strip()
@@ -318,7 +323,12 @@ class Jarvis:
                 # nooit komt, want de beller zwijgt gewoon.
                 if bezig:
                     stil_ms += 500
-                    if stil_ms >= stilte_doel * 1000 and spraak_ms >= min_spraak * 1000:
+                    # Breek op stilte alléén — niet óók op "genoeg spraak".
+                    # Anders blijft een beurt eeuwig hangen als de beller maar
+                    # een kort woord zei (korter dan de minimale spraakduur).
+                    if stil_ms >= stilte_doel * 1000:
+                        break
+                    if time.time() - begin > max_duur:
                         break
                 continue
             if soort != 0x10:
@@ -345,11 +355,16 @@ class Jarvis:
             elif bezig:
                 stil_ms += 20
                 buffer.append(lading)
-                if stil_ms >= stilte_doel * 1000 and spraak_ms >= min_spraak * 1000:
+                if stil_ms >= stilte_doel * 1000:
                     break
                 if time.time() - begin > max_duur:
                     break
         if not buffer:
+            return ""
+        # Te kort om een echte beurt te zijn (klik, plosief, hoest): geen
+        # transcriptie, geen antwoord. Zo blijft het gesprek niet hangen en
+        # sturen we geen ruis naar de spraaklaag.
+        if spraak_ms < min_spraak * 1000:
             return ""
         return self._beluister(buffer)
 

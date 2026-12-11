@@ -78,9 +78,17 @@ VELDEN = [
     ("JARVIS_BEGROETING", "Begroeting", "gesprek", "tekst",
      "De eerste zin als jij hem belt"),
     ("JARVIS_STILTE_MS", "Stilte voor einde beurt", "gesprek", "getal",
-     "Milliseconden stilte waarna hij denkt dat je klaar bent (650 is prettig)"),
+     "Milliseconden stilte waarna hij denkt dat je klaar bent. Lager = sneller antwoorden; 320 is soepel (onder 200 kapt hij je midden in een zin af)"),
+    ("JARVIS_ECHO_GUARD_MS", "Echo-wachttijd na spreken", "gesprek", "getal",
+     "Milliseconden wachten nadat hij zelf sprak voordat hij gaat luisteren; laat de echo van zijn eigen stem de lijn verlaten (200)"),
     ("JARVIS_DREMPEL", "Spraakdrempel", "gesprek", "getal",
-     "Hoe luid iets moet zijn om als spraak te tellen (450 werkt op een telefoonlijn)"),
+     "Hoe luid iets moet zijn om als spraak te tellen (700 werkt op een telefoonlijn)"),
+    ("JARVIS_BARGE_DREMPEL", "Onderbrekingsdrempel", "gesprek", "getal",
+     "Hoe luid jij moet zijn om hem midden in een zin te onderbreken; iets hoger dan de spraakdrempel (800)"),
+    ("JARVIS_MIN_SPRAAK_MS", "Minimale spraakduur", "gesprek", "getal",
+     "Milliseconden spraak voordat een beurt meetelt; een klik of plosief telt niet als beller; 250 laat korte woorden door"),
+    ("JARVIS_DENKPAUZE_MS", "Denkpauze", "gesprek", "getal",
+     "Milliseconden zonder antwoord waarna hij \u201cHmm.\u201d zegt, zodat je weet dat de lijn nog leeft (1200)"),
     ("JARVIS_MAX_GESPREK", "Maximale gespreksduur", "gesprek", "getal",
      "Seconden voordat hij zelf ophangt (600)"),
 
@@ -310,7 +318,9 @@ def controleer(wijzigingen, huidig):
     if url is not None and url.strip() and not re.match(r"^https?://", url.strip()):
         fouten["JARVIS_BREIN_URL"] = "een adres begint met http:// of https://"
 
-    for sleutel in ("JARVIS_STILTE_MS", "JARVIS_DREMPEL", "JARVIS_MAX_GESPREK"):
+    for sleutel in ("JARVIS_STILTE_MS", "JARVIS_DREMPEL", "JARVIS_MAX_GESPREK",
+                    "JARVIS_ECHO_GUARD_MS", "JARVIS_BARGE_DREMPEL",
+                    "JARVIS_MIN_SPRAAK_MS", "JARVIS_DENKPAUZE_MS"):
         waarde = wijzigingen.get(sleutel)
         if waarde is None or not str(waarde).strip():
             continue

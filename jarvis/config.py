@@ -74,12 +74,28 @@ class Config:
         "JARVIS_BREIN_SLEUTEL": "",
         "JARVIS_BREIN_MODEL": "hermes-agent",
         "JARVIS_BREIN_TIJD": "90",
-        # gesprek
+        # gesprek — soepelheid
         "JARVIS_BEGROETING": "Met Jarvis. Waarmee kan ik helpen?",
         "JARVIS_MAX_GESPREK": "600",
-        "JARVIS_STILTE_MS": "400",
+        # Stilte-drempel: hoe lang de beller moet zwijgen voordat wij vinden dat
+        # de beurt klaar is. Lager = sneller antwoorden, maar te laag kapt de
+        # beller midden in een zin af. 320 ms is de soepele middenweg.
+        "JARVIS_STILTE_MS": "320",
+        # Wachttijd na ons spreken voordat we gaan luisteren: laat de echo van
+        # onze eigen stem de lijn verlaten. Kort houden — het luisteren gooit de
+        # wachtrij daarna toch leeg.
+        "JARVIS_ECHO_GUARD_MS": "200",
+        # VAD-drempel: ruwe luidheid (RMS) waarboven een frame als spraak telt.
         "JARVIS_DREMPEL": "700",
-        "JARVIS_MIN_SPRAAK_MS": "350",
+        # Barge-in-drempel: iets hoger dan de VAD-drempel, zodat onze eigen echo
+        # niet als onderbreking telt maar de beller wel.
+        "JARVIS_BARGE_DREMPEL": "800",
+        # Minimale spraakduur voordat we een beurt serieus nemen (een enkele
+        # plosief of klik telt niet als "de beller zei iets").
+        "JARVIS_MIN_SPRAAK_MS": "250",
+        # Denkpauze: als het brein nog geen eerste zin heeft, zeg dan "Hmm." voor
+        # de beller denkt dat de lijn dood is.
+        "JARVIS_DENKPAUZE_MS": "1200",
         "JARVIS_DEBUG": "0",
         "JARVIS_MELDING_HINT": "Druk op een om met mij te praten.",
         # telefonie
