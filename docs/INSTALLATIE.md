@@ -135,8 +135,12 @@ pct exec <ctid> -- jarvis waakhond --toon    # de onthouden staat
 pct exec <ctid> -- jarvis help
 ```
 
-In de container zelf mag je ook `jarvis zelftest` typen; het commando zit in
-`/usr/local/bin/jarvis`.
+In de container zelf mag je ook `jarvis zelftest` typen. Het script staat in
+`/usr/local/bin/jarvis`, met een koppeling in `/usr/bin/jarvis` — dat laatste is
+nodig omdat `pct exec` een PATH gebruikt zónder `/usr/local/bin`.
+
+Werkt `jarvis` onverwacht niet, gebruik dan het volledige pad:
+`pct exec <ctid> -- /usr/local/bin/jarvis waakhond --proef`.
 
 ## Een eigen brein kiezen (en tussen meerdere wisselen)
 

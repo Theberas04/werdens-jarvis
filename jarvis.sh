@@ -97,7 +97,7 @@ stap "Installatiebestanden ophalen"
 # CDN met Cache-Control: max-age=300, dus een verse push kan daar tot vijf
 # minuten oud blijven — en dan installeert de container een oude versie zonder
 # dat iemand dat ziet. De API en jsDelivr zijn wel vers; raw is de terugval.
-GUEST_VERSIE_MIN="${GUEST_VERSIE_MIN:-8}"
+GUEST_VERSIE_MIN="${GUEST_VERSIE_MIN:-9}"
 haal_vers() {
     haal_pad="$1"; haal_doel="$2"
     if curl -fsSL --max-time 60 -H 'Accept: application/vnd.github.raw' \

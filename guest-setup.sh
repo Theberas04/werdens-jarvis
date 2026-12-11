@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # JARVIS-GUEST-SETUP
-# JARVIS-GUEST-VERSIE=8
+# JARVIS-GUEST-VERSIE=9
 #
 # Zet Jarvis neer in deze container: Asterisk met een SIP-trunk, whisper.cpp,
 # piper en de dienst jarvisd. Wordt gestart door jarvis.sh op de Proxmox-host.
@@ -460,12 +460,19 @@ esac
 JARVIS_HULP
 chmod 755 /usr/local/bin/jarvis && ok "hulpcommando /usr/local/bin/jarvis"
 
+# pct exec / lxc-attach gebruiken PATH zonder /usr/local/bin, dus een kale
+# 'pct exec 140 -- jarvis ...' vindt het script daar niet. Daarom ook in
+# /usr/bin (dat staat wél in die PATH).
+ln -sf /usr/local/bin/jarvis /usr/bin/jarvis
+ok "hulpcommando /usr/bin/jarvis (voor pct exec)"
+
 # korte naam voor de waakhond, zodat je niet 'jarvis waakhond' hoeft te typen
 cat > /usr/local/bin/jarvis-waakhond <<'JARVIS_WAAK'
 #!/bin/sh
 exec /usr/local/bin/jarvis waakhond "$@"
 JARVIS_WAAK
 chmod 755 /usr/local/bin/jarvis-waakhond
+ln -sf /usr/local/bin/jarvis-waakhond /usr/bin/jarvis-waakhond
 
 # waakhond-controles: alleen als er nog geen bestand staat
 if [ ! -f /etc/jarvis/waken.json ]; then
